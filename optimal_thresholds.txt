@@ -1,0 +1,11 @@
+# 推薦的類別閾值設置
+# 格式: 類別名: 閾值
+
+TonguePale: 0.150
+TipSideRed: 0.300
+Spot: 0.300
+Ecchymosis: 0.150
+Crack: 0.400
+Toothmark: 0.300
+FurThick: 0.400
+FurYellow: 0.250

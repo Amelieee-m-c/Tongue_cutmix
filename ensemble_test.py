@@ -1,12 +1,12 @@
 import torch
 from torch.utils.data import DataLoader
 from dataset import TongueDataset
-from model import SwinClassifier
+from model import SwinClassifierWithBranches
 from sklearn.metrics import classification_report
 import numpy as np
 
 def ensemble_test(test_csv, image_root, model_paths):
-    label_cols = ['TonguePale', 'TipSideRed', 'RedSpot', 'Ecchymosis',
+    label_cols = ['TonguePale', 'TipSideRed', 'Spot', 'Ecchymosis',
               'Crack', 'Toothmark', 'FurThick', 'FurYellow']
     
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -16,7 +16,7 @@ def ensemble_test(test_csv, image_root, model_paths):
     # 載入所有模型
     models = []
     for path in model_paths:
-        model = SwinClassifier(num_classes=len(label_cols))
+        model = SwinClassifierWithBranches(num_classes=len(label_cols))
         model.load_state_dict(torch.load(path, map_location=device))
         model.to(device)
         model.eval()
@@ -24,13 +24,15 @@ def ensemble_test(test_csv, image_root, model_paths):
 
     all_preds, all_labels = [], []
     with torch.no_grad():
-        for imgs, labels in loader:
-            imgs = imgs.to(device)
+        for (x_whole, x_body, x_edge), labels in loader:
+            x_whole = x_whole.to(device)
+            x_body = x_body.to(device)
+            x_edge = x_edge.to(device)
             
             # 各模型 sigmoid 機率加總
-            sum_probs = torch.zeros((imgs.size(0), len(label_cols)), device=device)
+            sum_probs = torch.zeros((x_whole.size(0), len(label_cols)), device=device)
             for model in models:
-                outputs = model(imgs)
+                outputs = model(x_whole, x_body, x_edge)
                 probs = torch.sigmoid(outputs)
                 sum_probs += probs
 

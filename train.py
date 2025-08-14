@@ -8,6 +8,62 @@ import numpy as np
 import pandas as pd
 from tqdm import tqdm
 
+def rand_bbox(size, lam):
+    W = size[2]
+    H = size[3]
+    cut_rat = np.sqrt(1. - lam)
+    cut_w = int(W * cut_rat)
+    cut_h = int(H * cut_rat)
+
+    # uniform
+    cx = np.random.randint(W)
+    cy = np.random.randint(H)
+
+    bbx1 = np.clip(cx - cut_w // 2, 0, W)
+    bby1 = np.clip(cy - cut_h // 2, 0, H)
+    bbx2 = np.clip(cx + cut_w // 2, 0, W)
+    bby2 = np.clip(cy + cut_h // 2, 0, H)
+
+    return bbx1, bby1, bbx2, bby2
+
+def cutmix_segmentation(images, masks, alpha=1.0):
+    indices = torch.randperm(images.size(0))
+    shuffled_images = images[indices]
+    shuffled_masks = masks[indices]
+
+    lam = np.random.beta(alpha, alpha)
+    bbx1, bby1, bbx2, bby2 = rand_bbox(images.size(), lam)
+
+    images[:, :, bbx1:bbx2, bby1:bby2] = shuffled_images[:, :, bbx1:bbx2, bby1:bby2]
+    masks[:, :, bbx1:bbx2, bby1:bby2] = shuffled_masks[:, :, bbx1:bbx2, bby1:bby2]
+
+    return images, masks
+
+def cutmix_three_branches(x_whole, x_body, x_edge, alpha=1.0):
+    """
+    Apply CutMix to three branches simultaneously with the same cut region
+    """
+    batch_size = x_whole.size(0)
+    indices = torch.randperm(batch_size)
+    
+    # Get the same cut region for all three branches
+    lam = np.random.beta(alpha, alpha)
+    bbx1, bby1, bbx2, bby2 = rand_bbox(x_whole.size(), lam)
+    
+
+    
+    # Create copies to avoid modifying original tensors
+    x_whole_mixed = x_whole.clone()
+    x_body_mixed = x_body.clone()
+    x_edge_mixed = x_edge.clone()
+    
+    # Apply the same cut to all three branches
+    x_whole_mixed[:, :, bbx1:bbx2, bby1:bby2] = x_whole[indices, :, bbx1:bbx2, bby1:bby2]
+    x_body_mixed[:, :, bbx1:bbx2, bby1:bby2] = x_body[indices, :, bbx1:bbx2, bby1:bby2]
+    x_edge_mixed[:, :, bbx1:bbx2, bby1:bby2] = x_edge[indices, :, bbx1:bbx2, bby1:bby2]
+    
+    return x_whole_mixed, x_body_mixed, x_edge_mixed
+
 def compute_alpha_weights(csv_file, label_cols):
     df = pd.read_csv(csv_file)
     pos_counts = np.array([df[col].sum() + 1e-5 for col in label_cols])
@@ -16,7 +72,7 @@ def compute_alpha_weights(csv_file, label_cols):
     return torch.tensor(alpha_weights, dtype=torch.float32)
 
 def train_model(train_csv, val_csv, image_root, label_cols,
-                num_epochs=10, batch_size=4, lr=1e-4, model_path="swin_best.pth"):
+                num_epochs=10, batch_size=4, lr=1e-4, model_path="swin_best.pth", use_cutmix=True):
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
@@ -42,6 +98,10 @@ def train_model(train_csv, val_csv, image_root, label_cols,
             x_body = x_body.to(device)
             x_edge = x_edge.to(device)
             labels = labels.to(device)
+
+            # Apply CutMix with 50% probability if enabled
+            if use_cutmix and np.random.random() < 0.5:
+                x_whole, x_body, x_edge = cutmix_three_branches(x_whole, x_body, x_edge, alpha=1.0)
 
             optimizer.zero_grad()
             outputs = model(x_whole, x_body, x_edge)
@@ -86,5 +146,5 @@ if __name__ == "__main__":
         val_csv = f"val_fold{i}.csv"
         model_path = f"swin_best_fold{i}.pth"
         print(f"\n====== Training Fold {i} ======")
-        train_model(train_csv, val_csv, "images", label_cols, model_path=model_path)
+        train_model(train_csv, val_csv, "images", label_cols, model_path=model_path, use_cutmix=True)
         

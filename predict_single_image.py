@@ -2,11 +2,11 @@ import torch
 from torchvision import transforms as T
 from PIL import Image
 import numpy as np
-from model import SwinClassifier
+from model import SwinClassifierWithBranches
 
 def predict_image(img_path, model_path):
     label_cols = ['TonguePale', 'TipSideRed', 'Spot', 'Ecchymosis', 'Crack', 'Toothmark',
-                  'FurThick', 'FurYellow', 'Heart', 'Lung', 'Spleen', 'Liver', 'Kidney']
+                  'FurThick', 'FurYellow']
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
@@ -22,14 +22,16 @@ def predict_image(img_path, model_path):
     img = transform(img).unsqueeze(0).to(device)
 
     # 載入模型
-    model = SwinClassifier(num_classes=len(label_cols))
+    model = SwinClassifierWithBranches(num_classes=len(label_cols))
     model.load_state_dict(torch.load(model_path, map_location=device))
     model.to(device)
     model.eval()
 
     # 預測
     with torch.no_grad():
-        output = model(img)
+        # 需要处理三分支输入
+        # 这里简化处理，使用原图作为三个分支的输入
+        output = model(img, img, img)
         probs = torch.sigmoid(output).cpu().numpy()[0]
         preds = (probs > 0.5).astype(int)
 
